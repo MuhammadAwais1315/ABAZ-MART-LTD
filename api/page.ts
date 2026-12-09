@@ -1,14 +1,183 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node"
-import { getProductUrl, SITE_URL } from "../src/utils/slugify"
-import {
-  applySeoHead,
-  escapeHtml,
-  getCleanPathname,
-  getSupabaseClient,
-  injectRootHtml,
-  loadBaseHtml,
-  redirectIfNonCanonicalOrigin,
-} from "./_seo-html"
+import { createClient } from "@supabase/supabase-js"
+import fs from "fs"
+import path from "path"
+
+const SITE_URL = "https://www.abazmart.co.uk"
+
+function slugify(text: string): string {
+  if (!text) return ""
+  return text
+    .toString()
+    .toLowerCase()
+    .trim()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/&+/g, "and")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+}
+
+function getProductUrl(product: {
+  id?: number | string
+  slug?: string | null
+  name: string
+}): string {
+  const existing = product.slug?.trim()
+  if (existing) {
+    if (/-\d+$/.test(existing)) {
+      return `/product/${existing}`
+    }
+    if (
+      product.id !== undefined &&
+      product.id !== null &&
+      String(product.id) !== ""
+    ) {
+      return `/product/${existing}-${product.id}`
+    }
+    return `/product/${existing}`
+  }
+  const base = slugify(product.name)
+  if (
+    base &&
+    product.id !== undefined &&
+    product.id !== null &&
+    String(product.id) !== ""
+  ) {
+    return `/product/${base}-${product.id}`
+  }
+  return `/product/${base || String(product.id ?? "")}`
+}
+
+function escapeHtml(str: string): string {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;")
+}
+
+let cachedBaseHtml: string | null = null
+
+async function loadBaseHtml(req: VercelRequest): Promise<string> {
+  if (cachedBaseHtml) return cachedBaseHtml
+
+  const distPath = path.join(process.cwd(), "dist", "index.html")
+  const rootPath = path.join(process.cwd(), "index.html")
+
+  for (const filePath of [distPath, rootPath]) {
+    if (fs.existsSync(filePath)) {
+      try {
+        const content = fs.readFileSync(filePath, "utf-8")
+        if (content) {
+          cachedBaseHtml = content
+          return content
+        }
+      } catch {}
+    }
+  }
+
+  if (req.headers.host) {
+    try {
+      const protocol = req.headers["x-forwarded-proto"] || "https"
+      const resp = await fetch(`${protocol}://${req.headers.host}/index.html`)
+      if (resp.ok) {
+        const text = await resp.text()
+        if (text) {
+          cachedBaseHtml = text
+          return text
+        }
+      }
+    } catch {}
+  }
+
+  return `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>Abaz Mart</title><link rel="canonical" href="${SITE_URL}/" /></head><body><div id="root"></div></body></html>`
+}
+
+function applySeoHead(
+  baseHtml: string,
+  opts: {
+    title: string
+    description: string
+    canonicalUrl: string
+    robots?: string
+    ogType?: string
+    ogImage?: string
+  },
+): string {
+  const {
+    title,
+    description,
+    canonicalUrl,
+    robots = "index, follow, max-image-preview:large",
+    ogType = "website",
+    ogImage = "https://images.unsplash.com/photo-1694742971702-3887ed069538?auto=format&fit=crop&w=1200&q=88",
+  } = opts
+
+  let rendered = baseHtml
+  rendered = rendered.replace(
+    /<title>[\s\S]*?<\/title>/i,
+    `<title>${escapeHtml(title)}</title>`,
+  )
+
+  if (/<link[^>]+rel=["']canonical["'][^>]*>/i.test(rendered)) {
+    rendered = rendered.replace(
+      /<link[^>]+rel=["']canonical["'][^>]*>/i,
+      `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`,
+    )
+  } else {
+    rendered = rendered.replace(
+      "</head>",
+      `  <link rel="canonical" href="${escapeHtml(canonicalUrl)}" />\n  </head>`,
+    )
+  }
+
+  rendered = rendered.replace(/<meta\s+name=["']description["'][^>]*>/gi, "")
+  rendered = rendered.replace(/<meta\s+name=["']robots["'][^>]*>/gi, "")
+  rendered = rendered.replace(/<meta\s+property=["']og:type["'][^>]*>/gi, "")
+  rendered = rendered.replace(/<meta\s+property=["']og:url["'][^>]*>/gi, "")
+  rendered = rendered.replace(/<meta\s+property=["']og:title["'][^>]*>/gi, "")
+  rendered = rendered.replace(/<meta\s+property=["']og:description["'][^>]*>/gi, "")
+  rendered = rendered.replace(/<meta\s+property=["']og:image["'][^>]*>/gi, "")
+  rendered = rendered.replace(/<meta\s+name=["']twitter:title["'][^>]*>/gi, "")
+  rendered = rendered.replace(/<meta\s+name=["']twitter:description["'][^>]*>/gi, "")
+  rendered = rendered.replace(/<meta\s+name=["']twitter:image["'][^>]*>/gi, "")
+
+  const metaBlock = `
+    <meta name="description" content="${escapeHtml(description)}" />
+    <meta name="robots" content="${escapeHtml(robots)}" />
+    <meta property="og:type" content="${escapeHtml(ogType)}" />
+    <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />
+    <meta property="og:title" content="${escapeHtml(title)}" />
+    <meta property="og:description" content="${escapeHtml(description)}" />
+    <meta property="og:image" content="${escapeHtml(ogImage)}" />
+    <meta name="twitter:title" content="${escapeHtml(title)}" />
+    <meta name="twitter:description" content="${escapeHtml(description)}" />
+    <meta name="twitter:image" content="${escapeHtml(ogImage)}" />
+  `
+
+  return rendered.replace("</head>", `${metaBlock}\n  </head>`)
+}
+
+function redirectIfNonCanonicalOrigin(
+  req: VercelRequest,
+  res: VercelResponse,
+  targetPath: string,
+): boolean {
+  const host = String(
+    req.headers["x-forwarded-host"] || req.headers.host || "",
+  ).toLowerCase()
+  const proto = String(req.headers["x-forwarded-proto"] || "https").toLowerCase()
+  const isLocal = host.startsWith("localhost") || host.startsWith("127.0.0.1")
+
+  if (!isLocal && (host === "abazmart.co.uk" || proto === "http")) {
+    res.setHeader("Location", `${SITE_URL}${targetPath}`)
+    res.status(301).end()
+    return true
+  }
+  return false
+}
 
 interface StaticPageMeta {
   title: string
@@ -148,13 +317,15 @@ function renderProductLinksHtml(
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
   const rawPathname = (req.url || "/").split("?")[0] || "/"
-  const cleanPath = getCleanPathname(req)
+  const cleanPath =
+    rawPathname !== "/" && rawPathname.endsWith("/")
+      ? rawPathname.replace(/\/+$/, "") || "/"
+      : rawPathname
 
   if (redirectIfNonCanonicalOrigin(req, res, cleanPath)) {
     return
   }
 
-  // 301 redirect trailing-slash duplicates (except "/")
   if (rawPathname !== "/" && rawPathname.endsWith("/")) {
     res.setHeader("Location", `${SITE_URL}${cleanPath}`)
     res.setHeader(
@@ -185,9 +356,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }> = []
 
   if (cleanPath === "/" || cleanPath === "/shop") {
-    const supabase = getSupabaseClient()
-    if (supabase) {
+    const supabaseUrl =
+      process.env.VITE_SUPABASE_URL || "https://twstiotnaaglptizaxkm.supabase.co"
+    const supabaseKey =
+      process.env.SUPABASE_SERVICE_ROLE_KEY ||
+      process.env.VITE_SUPABASE_ANON_KEY ||
+      ""
+    if (supabaseKey && !supabaseKey.includes("placeholder")) {
       try {
+        const supabase = createClient(supabaseUrl, supabaseKey, {
+          auth: { persistSession: false },
+        })
         const { data } = await supabase
           .from("products")
           .select("id, name, slug, brand, price, image")
@@ -261,7 +440,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     `
   }
 
-  rendered = injectRootHtml(rendered, bodyInner)
+  rendered = rendered.replace(
+    /<div id="root"><\/div>/i,
+    `<div id="root">${bodyInner}</div>`,
+  )
 
   res.setHeader("Content-Type", "text/html; charset=utf-8")
   res.setHeader(
