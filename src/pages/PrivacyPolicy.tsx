@@ -1,7 +1,14 @@
 import { Link } from "react-router"
 import { Shield, Lock, FileText, Mail } from "lucide-react"
+import { useSeoMeta } from "../hooks/useSeoMeta"
 
 export default function PrivacyPolicy() {
+  useSeoMeta({
+    title: "Privacy Policy | Abaz Mart UK",
+    description:
+      "Read how Abaz Mart Ltd protects your personal data under UK GDPR and the Data Protection Act 2018.",
+    canonicalPath: "/privacy",
+  })
   return (
     <div className="shell py-12 md:py-16 max-w-4xl">
       <div className="mb-10 text-center">

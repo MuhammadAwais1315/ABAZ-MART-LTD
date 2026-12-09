@@ -13,6 +13,7 @@ import { Button, Input, RatingStars } from "../components/ui"
 import { useStore } from "../context/StoreContext"
 import { Product, products as initialProducts } from "../data/products"
 import { useCategories } from "../hooks/useProducts"
+import { useSeoMeta } from "../hooks/useSeoMeta"
 import { getEffectiveProducts, getProducts } from "../services/products"
 
 function Hero() {
@@ -61,6 +62,12 @@ const galleryImages = [
 ]
 
 export default function Home() {
+  useSeoMeta({
+    title: "Abaz Mart · Luxury Skincare, Fragrance & Beauty UK",
+    description:
+      "Shop authentic luxury skincare, Korean beauty, and signature fragrances at Abaz Mart Ltd. Free UK tracked shipping on orders over £50.",
+    canonicalPath: "/",
+  })
   const { addToCart, wishlist, toggleWishlist, notify } = useStore()
   const [catalog, setCatalog] = useState<Product[]>(() =>
     getEffectiveProducts(initialProducts),

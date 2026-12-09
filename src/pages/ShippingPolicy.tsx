@@ -1,7 +1,14 @@
 import { Link } from "react-router"
 import { Truck, Clock, ShieldCheck, HelpCircle } from "lucide-react"
+import { useSeoMeta } from "../hooks/useSeoMeta"
 
 export default function ShippingPolicy() {
+  useSeoMeta({
+    title: "Shipping & Delivery Policy | Abaz Mart UK",
+    description:
+      "UK tracked shipping rates, dispatch times, and free delivery over £50 at Abaz Mart Ltd.",
+    canonicalPath: "/shipping",
+  })
   return (
     <div className="shell py-12 md:py-16 max-w-4xl">
       <div className="mb-10 text-center">

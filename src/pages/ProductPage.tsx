@@ -41,7 +41,13 @@ import {
   ReviewItem,
   submitProductReview,
 } from "../services/products"
-import { getProductSlug, getProductUrl } from "../utils/slugify"
+import {
+  getAbsoluteProductUrl,
+  getProductSlug,
+  getProductUrl,
+  SITE_URL,
+} from "../utils/slugify"
+import { useSeoMeta } from "../hooks/useSeoMeta"
 import { metaPixel } from "../utils/metaPixel"
 
 export default function ProductPage() {
@@ -190,9 +196,9 @@ export default function ProductPage() {
     }
   }, [product?.id])
 
-  // Redirect numeric IDs (e.g. /product/3) to SEO name-based slug URL (e.g. /product/eira-barrier-restore-cream)
+  // Redirect any non-canonical product identifier (numeric ID or old slug without ID) to canonical slug-id URL
   useEffect(() => {
-    if (product && /^\d+$/.test(rawIdentifier)) {
+    if (product) {
       const canonicalSlugUrl = getProductUrl(product)
       if (
         canonicalSlugUrl &&
@@ -202,6 +208,63 @@ export default function ProductPage() {
       }
     }
   }, [product, rawIdentifier, navigate])
+
+  const productCanonicalPath = product
+    ? getProductUrl(product)
+    : `/product/${rawIdentifier}`
+  const productSchemaLd = useMemo(() => {
+    if (!product) return null
+    const canonicalUrl = getAbsoluteProductUrl(product)
+    return {
+      "@context": "https://schema.org",
+      "@type": "Product",
+      name: product.name,
+      image: [product.image],
+      description:
+        product.description ||
+        `Discover ${product.name} by ${product.brand} at Abaz Mart UK.`,
+      sku: String(product.id),
+      brand: {
+        "@type": "Brand",
+        name: product.brand || "Abaz Mart",
+      },
+      category: product.category || "Skincare",
+      offers: {
+        "@type": "Offer",
+        url: canonicalUrl,
+        priceCurrency: "GBP",
+        price: Number(product.price).toFixed(2),
+        priceValidUntil: "2027-12-31",
+        availability:
+          product.stock > 0
+            ? "https://schema.org/InStock"
+            : "https://schema.org/OutOfStock",
+        itemCondition: "https://schema.org/NewCondition",
+        seller: {
+          "@type": "Organization",
+          name: "Abaz Mart Ltd",
+          url: SITE_URL,
+        },
+      },
+    }
+  }, [product])
+
+  useSeoMeta({
+    title: product
+      ? `${product.name} · £${Number(product.price).toFixed(2)} | Abaz Mart UK`
+      : notFound
+        ? "Product Not Found | Abaz Mart UK"
+        : "Abaz Mart · Luxury Skincare & Beauty",
+    description: product
+      ? product.description ||
+        `Discover ${product.name} by ${product.brand} at Abaz Mart. Premium luxury skincare delivered with tracked UK shipping.`
+      : "This product is no longer available in our boutique catalog at Abaz Mart.",
+    canonicalPath: productCanonicalPath,
+    robots: notFound ? "noindex, follow" : "index, follow, max-image-preview:large",
+    ogType: product ? "product" : "website",
+    ogImage: product?.image,
+    jsonLd: productSchemaLd,
+  })
 
   useEffect(() => {
     let mounted = true

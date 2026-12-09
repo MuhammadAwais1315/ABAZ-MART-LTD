@@ -13,6 +13,7 @@ import { Breadcrumb, Button, Input } from "../components/ui"
 import { CartItem, useStore } from "../context/StoreContext"
 import { formatPrice } from "../utils/formatPrice"
 import { getProductUrl } from "../utils/slugify"
+import { useSeoMeta } from "../hooks/useSeoMeta"
 import {
   DEFAULT_STORE_SETTINGS,
   getStoreSettings,
@@ -163,6 +164,12 @@ export function OrderSummary({
 }
 
 export default function Cart() {
+  useSeoMeta({
+    title: "Shopping Bag | Abaz Mart UK",
+    description: "Review items in your Abaz Mart shopping bag.",
+    canonicalPath: "/cart",
+    robots: "noindex, follow",
+  })
   const { cart, updateQuantity, removeFromCart } = useStore()
 
   return (

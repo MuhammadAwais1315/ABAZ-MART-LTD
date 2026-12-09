@@ -1,5 +1,5 @@
 import { Dispatch, SetStateAction, useEffect, useMemo, useState } from "react"
-import { useSearchParams } from "react-router"
+import { Link, useSearchParams } from "react-router"
 import { LayoutGrid, List, Search, SlidersHorizontal, X } from "lucide-react"
 import ProductCard from "../components/ProductCard"
 import {
@@ -17,9 +17,16 @@ import { formatPrice } from "../utils/formatPrice"
 import { matchCategory } from "../utils/categoryMatcher"
 import { matchesSearchQuery } from "../utils/searchMatcher"
 import { useCategories } from "../hooks/useProducts"
+import { useSeoMeta } from "../hooks/useSeoMeta"
 import { getEffectiveProducts, getProducts } from "../services/products"
 
 export default function Shop() {
+  useSeoMeta({
+    title: "Shop All Skincare, Fragrance & Beauty | Abaz Mart UK",
+    description:
+      "Browse our full collection of authentic skincare, fragrances, and beauty essentials at Abaz Mart UK. Tracked UK delivery.",
+    canonicalPath: "/shop",
+  })
   const { addToCart, wishlist, toggleWishlist } = useStore()
   const [params, setParams] = useSearchParams()
   const categoryParam = params.get("category")
@@ -432,34 +439,47 @@ export default function Shop() {
               )}
             </div>
           )}
-          {!loading && filtered.length > 0 && (
-            <div className="pagination" aria-label="Pagination">
-              <Button
-                variant="outline"
-                disabled={page === 1}
-                onClick={() => setPage((current) => current - 1)}
-              >
-                Previous
-              </Button>
+          {!loading && filtered.length > 0 && pageCount > 1 && (
+            <nav className="pagination" aria-label="Pagination">
+              {page > 1 ? (
+                <Link
+                  className="btn btn-outline"
+                  to={page - 1 === 1 ? "/shop" : `/shop?page=${page - 1}`}
+                  onClick={() => setPage(page - 1)}
+                >
+                  Previous
+                </Link>
+              ) : (
+                <Button variant="outline" disabled>
+                  Previous
+                </Button>
+              )}
               {Array.from({ length: pageCount }, (_, index) => index + 1).map(
                 (pageNumber) => (
-                  <Button
+                  <Link
                     key={pageNumber}
-                    variant={page === pageNumber ? "primary" : "ghost"}
+                    className={`btn ${page === pageNumber ? "btn-primary" : "btn-ghost"}`}
+                    to={pageNumber === 1 ? "/shop" : `/shop?page=${pageNumber}`}
                     onClick={() => setPage(pageNumber)}
                   >
                     {pageNumber}
-                  </Button>
+                  </Link>
                 ),
               )}
-              <Button
-                variant="outline"
-                disabled={page === pageCount}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                Next
-              </Button>
-            </div>
+              {page < pageCount ? (
+                <Link
+                  className="btn btn-outline"
+                  to={`/shop?page=${page + 1}`}
+                  onClick={() => setPage(page + 1)}
+                >
+                  Next
+                </Link>
+              ) : (
+                <Button variant="outline" disabled>
+                  Next
+                </Button>
+              )}
+            </nav>
           )}
         </div>
       </div>

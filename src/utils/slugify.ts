@@ -1,6 +1,8 @@
 /**
- * Utility functions for generating and handling SEO-friendly product URL slugs.
+ * Utility functions for generating and handling canonical SEO-friendly product URLs.
  */
+
+export const SITE_URL = "https://www.abazmart.co.uk"
 
 /**
  * Converts a string (such as a product name) into a URL-safe slug.
@@ -22,31 +24,50 @@ export function slugify(text: string): string {
 }
 
 /**
- * Resolves the slug for a product.
- * Uses existing `product.slug` if present; otherwise generates a clean slug from `product.name`.
+ * Resolves the canonical slug-id for a product.
+ * Preserves existing `product.slug` when it already includes a numeric ID suffix (e.g. "...-326536");
+ * otherwise appends `-${product.id}` when `product.id` is available.
  */
 export function getProductSlug(product: {
-  slug?: string
+  id?: number | string
+  slug?: string | null
   name: string
 }): string {
-  if (product.slug && product.slug.trim()) {
-    return product.slug.trim()
+  const existing = product.slug?.trim()
+  if (existing) {
+    if (/-\d+$/.test(existing)) {
+      return existing
+    }
+    return product.id !== undefined && product.id !== null && String(product.id) !== ""
+      ? `${existing}-${product.id}`
+      : existing
   }
-  return slugify(product.name)
+  const base = slugify(product.name)
+  if (base && product.id !== undefined && product.id !== null && String(product.id) !== "") {
+    return `${base}-${product.id}`
+  }
+  return base || String(product.id ?? "")
 }
 
 /**
- * Returns the customer storefront URL for a given product.
- * Always produces a name-based URL, e.g. "/product/hydrating-vitamin-c-serum".
+ * Returns the canonical storefront path for a given product: `/product/{slug}-{id}`.
  */
 export function getProductUrl(product: {
-  id?: number
-  slug?: string
+  id?: number | string
+  slug?: string | null
   name: string
 }): string {
   const slug = getProductSlug(product)
-  if (slug) {
-    return `/product/${slug}`
-  }
-  return `/product/${product.id ?? ""}`
+  return `/product/${slug}`
+}
+
+/**
+ * Returns the absolute canonical URL for a given product on https://www.abazmart.co.uk.
+ */
+export function getAbsoluteProductUrl(product: {
+  id?: number | string
+  slug?: string | null
+  name: string
+}): string {
+  return `${SITE_URL}${getProductUrl(product)}`
 }

@@ -1,58 +1,46 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node"
-import { createClient } from "@supabase/supabase-js"
+import { getAbsoluteProductUrl, SITE_URL } from "../src/utils/slugify"
+import { getSupabaseClient } from "./_seo-html"
 
 function escapeXml(unsafe: string): string {
-  return (unsafe || "")
-    .replace(/[<>&'"]/g, (c) => {
-      switch (c) {
-        case "<":
-          return "&lt;"
-        case ">":
-          return "&gt;"
-        case "&":
-          return "&amp;"
-        case "'":
-          return "&apos;"
-        case '"':
-          return "&quot;"
-        default:
-          return c
-      }
-    })
+  return (unsafe || "").replace(/[<>&'"]/g, (c) => {
+    switch (c) {
+      case "<":
+        return "&lt;"
+      case ">":
+        return "&gt;"
+      case "&":
+        return "&amp;"
+      case "'":
+        return "&apos;"
+      case '"':
+        return "&quot;"
+      default:
+        return c
+    }
+  })
 }
 
-function slugify(text: string): string {
-  if (!text) return ""
-  return text
-    .toString()
-    .toLowerCase()
-    .trim()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/&+/g, "and")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-}
-
-export default async function handler(req: VercelRequest, res: VercelResponse) {
+export default async function handler(_req: VercelRequest, res: VercelResponse) {
   res.setHeader("Access-Control-Allow-Origin", "*")
   res.setHeader("Content-Type", "application/xml; charset=utf-8")
-  res.setHeader("Cache-Control", "public, s-maxage=3600, stale-while-revalidate=86400")
+  res.setHeader(
+    "Cache-Control",
+    "public, s-maxage=3600, stale-while-revalidate=86400",
+  )
 
-  const supabaseUrl =
-    process.env.VITE_SUPABASE_URL || "https://twstiotnaaglptizaxkm.supabase.co"
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    ""
+  let products: Array<{
+    id: number
+    name: string
+    slug?: string | null
+    image?: string | null
+    updated_at?: string | null
+    created_at?: string | null
+  }> = []
 
-  let products: any[] = []
-
-  if (supabaseKey) {
+  const supabase = getSupabaseClient()
+  if (supabase) {
     try {
-      const supabase = createClient(supabaseUrl, supabaseKey, {
-        auth: { persistSession: false },
-      })
       const { data, error } = await supabase
         .from("products")
         .select("id, name, slug, image, updated_at, created_at")
@@ -70,13 +58,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const now = new Date().toISOString().split("T")[0]
 
   const staticUrls = [
-    { loc: "https://www.abazmart.co.uk/", priority: "1.0", changefreq: "daily" },
-    { loc: "https://www.abazmart.co.uk/shop", priority: "0.9", changefreq: "daily" },
-    { loc: "https://www.abazmart.co.uk/cart", priority: "0.6", changefreq: "weekly" },
-    { loc: "https://www.abazmart.co.uk/shipping", priority: "0.5", changefreq: "monthly" },
-    { loc: "https://www.abazmart.co.uk/returns", priority: "0.5", changefreq: "monthly" },
-    { loc: "https://www.abazmart.co.uk/privacy", priority: "0.4", changefreq: "monthly" },
-    { loc: "https://www.abazmart.co.uk/terms", priority: "0.4", changefreq: "monthly" },
+    { loc: `${SITE_URL}/`, priority: "1.0", changefreq: "daily" },
+    { loc: `${SITE_URL}/shop`, priority: "0.9", changefreq: "daily" },
+    { loc: `${SITE_URL}/shipping`, priority: "0.5", changefreq: "monthly" },
+    { loc: `${SITE_URL}/returns`, priority: "0.5", changefreq: "monthly" },
+    { loc: `${SITE_URL}/privacy`, priority: "0.4", changefreq: "monthly" },
+    { loc: `${SITE_URL}/terms`, priority: "0.4", changefreq: "monthly" },
   ]
 
   let xml = `<?xml version="1.0" encoding="UTF-8"?>\n`
@@ -92,8 +79,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   }
 
   for (const prod of products) {
-    const slug = prod.slug || slugify(prod.name)
-    const productUrl = `https://www.abazmart.co.uk/product/${slug}`
+    const productUrl = getAbsoluteProductUrl(prod)
     const lastMod = prod.updated_at
       ? new Date(prod.updated_at).toISOString().split("T")[0]
       : prod.created_at
@@ -101,7 +87,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         : now
 
     xml += `  <url>\n`
-    xml += `    <loc>${productUrl}</loc>\n`
+    xml += `    <loc>${escapeXml(productUrl)}</loc>\n`
     xml += `    <lastmod>${lastMod}</lastmod>\n`
     xml += `    <changefreq>daily</changefreq>\n`
     xml += `    <priority>0.8</priority>\n`

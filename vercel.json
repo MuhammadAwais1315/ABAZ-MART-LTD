@@ -1,5 +1,24 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "trailingSlash": false,
+  "redirects": [
+    {
+      "source": "/:path(.*)",
+      "has": [
+        {
+          "type": "host",
+          "value": "abazmart.co.uk"
+        }
+      ],
+      "destination": "https://www.abazmart.co.uk/:path",
+      "statusCode": 301
+    },
+    {
+      "source": "/:path+/",
+      "destination": "https://www.abazmart.co.uk/:path+",
+      "statusCode": 301
+    }
+  ],
   "rewrites": [
     {
       "source": "/db-gateway/:path*",
@@ -14,12 +33,15 @@
       "destination": "/api/product-page?id=:id"
     },
     {
-      "source": "/((?!api/|db-gateway/).*)",
-      "destination": "/index.html"
+      "source": "/((?!api/|db-gateway/|assets/|.*\\..*).*)",
+      "destination": "/api/page"
     }
   ],
   "functions": {
     "api/product-page.ts": {
+      "includeFiles": "dist/**"
+    },
+    "api/page.ts": {
       "includeFiles": "dist/**"
     }
   },

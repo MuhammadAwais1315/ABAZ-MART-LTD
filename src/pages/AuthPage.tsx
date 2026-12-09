@@ -4,6 +4,7 @@ import { ArrowRight, Check, Eye, EyeOff } from "lucide-react"
 import { Button, Checkbox, Input } from "../components/ui"
 import { useStore } from "../context/StoreContext"
 import { useAuth } from "../context/AuthContext"
+import { useSeoMeta } from "../hooks/useSeoMeta"
 import { metaPixel } from "../utils/metaPixel"
 
 export default function AuthPage({
@@ -11,15 +12,34 @@ export default function AuthPage({
 }: {
   mode?: "login" | "register" | "forgot"
 }) {
+  const isRegister = mode === "register"
+  const isForgot = mode === "forgot"
+
+  useSeoMeta({
+    title: isForgot
+      ? "Reset Password | Abaz Mart UK"
+      : isRegister
+        ? "Create Account | Abaz Mart UK"
+        : "Sign In | Abaz Mart UK",
+    description: isForgot
+      ? "Reset your Abaz Mart account password."
+      : isRegister
+        ? "Create an Abaz Mart customer account."
+        : "Sign in to your Abaz Mart account.",
+    canonicalPath: isForgot
+      ? "/forgot-password"
+      : isRegister
+        ? "/register"
+        : "/login",
+    robots: "noindex, follow",
+  })
+
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const redirectTarget = searchParams.get("redirect") || "/account"
   const { notify } = useStore()
   const { user, loading, signIn, signUp, signInWithGoogle, resetPassword } =
     useAuth()
-
-  const isRegister = mode === "register"
-  const isForgot = mode === "forgot"
 
   useEffect(() => {
     if (!loading && user && !isForgot) {

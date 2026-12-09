@@ -6,8 +6,15 @@ import {
   ShieldCheck,
   Mail,
 } from "lucide-react"
+import { useSeoMeta } from "../hooks/useSeoMeta"
 
 export default function ReturnsPolicy() {
+  useSeoMeta({
+    title: "Refund & Returns Policy | Abaz Mart UK",
+    description:
+      "30-day return window and hassle-free refunds compliant with UK Consumer Rights at Abaz Mart Ltd.",
+    canonicalPath: "/returns",
+  })
   return (
     <div className="shell py-12 md:py-16 max-w-4xl">
       <div className="mb-10 text-center">

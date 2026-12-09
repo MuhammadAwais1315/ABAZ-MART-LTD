@@ -1,61 +1,30 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node"
-import { createClient } from "@supabase/supabase-js"
-import fs from "fs"
-import path from "path"
-
-function escapeHtml(str: string): string {
-  return str
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#039;")
-}
-
-function escapeJson(str: string): string {
-  return str.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n")
-}
-
-function slugify(text: string): string {
-  if (!text) return ""
-  return text
-    .toLowerCase()
-    .trim()
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .replace(/&+/g, "and")
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-}
+import {
+  getAbsoluteProductUrl,
+  getProductUrl,
+  SITE_URL,
+  slugify,
+} from "../src/utils/slugify"
+import {
+  applySeoHead,
+  escapeHtml,
+  getCleanPathname,
+  getSupabaseClient,
+  injectRootHtml,
+  loadBaseHtml,
+  redirectIfNonCanonicalOrigin,
+} from "./_seo-html"
 
 export default async function handler(req: VercelRequest, res: VercelResponse) {
-  // CORS & caching headers (revalidate product pages every 60 seconds)
-  res.setHeader("Access-Control-Allow-Origin", "*")
-  res.setHeader("Content-Type", "text/html; charset=utf-8")
-  res.setHeader(
-    "Cache-Control",
-    "public, s-maxage=60, stale-while-revalidate=300",
-  )
+  const rawId = String(req.query.id || "").trim()
+  const productId = rawId.replace(/\/+$/, "")
 
-  const rawId = req.query.id as string || ""
-  const productId = rawId.trim()
-
-  const supabaseUrl =
-    process.env.VITE_SUPABASE_URL || "https://twstiotnaaglptizaxkm.supabase.co"
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    ""
-
+  const supabase = getSupabaseClient()
   let product: any = null
 
-  if (supabaseKey && productId) {
+  if (supabase && productId) {
     try {
-      const supabase = createClient(supabaseUrl, supabaseKey, {
-        auth: { persistSession: false },
-      })
-
-      const isNumeric = !isNaN(Number(productId)) && /^\d+$/.test(productId)
+      const isNumeric = /^\d+$/.test(productId)
       const query = supabase.from("products").select("*").eq("is_active", true)
 
       let { data, error } = isNumeric
@@ -63,7 +32,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         : await query.eq("slug", productId).maybeSingle()
 
       if (!data && !isNumeric) {
-        // 1. Try slug prefix match
+        // 1. Try slug prefix match (handles old slugs without -{id} suffix)
         const prefixRes = await supabase
           .from("products")
           .select("*")
@@ -74,7 +43,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         if (prefixRes.data) {
           data = prefixRes.data
         } else {
-          // 2. Compute slug on the fly across catalog for robust matching with & / - / special characters
+          // 2. Fallback: match against slugified product names
           const { data: allActive } = await supabase
             .from("products")
             .select("id, name, slug")
@@ -86,11 +55,21 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
               if (p.slug && p.slug.toLowerCase() === cleanTarget) return true
               const genSlug = slugify(p.name)
               if (genSlug === cleanTarget) return true
-              if (cleanTarget.startsWith(genSlug) || genSlug.startsWith(cleanTarget)) return true
+              if (
+                cleanTarget.startsWith(genSlug) ||
+                genSlug.startsWith(cleanTarget)
+              )
+                return true
 
-              const targetWords = cleanTarget.split("-").filter((w: string) => w.length > 2)
-              const nameWords = genSlug.split("-").filter((w: string) => w.length > 2)
-              const common = targetWords.filter((w: string) => nameWords.includes(w))
+              const targetWords = cleanTarget
+                .split("-")
+                .filter((w: string) => w.length > 2)
+              const nameWords = genSlug
+                .split("-")
+                .filter((w: string) => w.length > 2)
+              const common = targetWords.filter((w: string) =>
+                nameWords.includes(w),
+              )
               return common.length >= Math.min(3, nameWords.length)
             })
 
@@ -116,45 +95,57 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
   }
 
-  // Load base HTML shell
-  let baseHtml = ""
-  const distPath = path.join(process.cwd(), "dist", "index.html")
-  const rootPath = path.join(process.cwd(), "index.html")
+  if (product) {
+    const canonicalPath = getProductUrl(product)
+    const canonicalUrl = getAbsoluteProductUrl(product)
+    const rawPathname = (req.url || "").split("?")[0] || `/product/${rawId}`
+    const requestedProductPath = `/product/${rawId}`
 
-  if (fs.existsSync(distPath)) {
-    try {
-      baseHtml = fs.readFileSync(distPath, "utf-8")
-    } catch {}
-  } else if (fs.existsSync(rootPath)) {
-    try {
-      baseHtml = fs.readFileSync(rootPath, "utf-8")
-    } catch {}
-  }
-
-  // If baseHtml couldn't be loaded from disk, fetch from host
-  if (!baseHtml && req.headers.host) {
-    try {
-      const protocol = req.headers["x-forwarded-proto"] || "https"
-      const resp = await fetch(`${protocol}://${req.headers.host}/index.html`)
-      if (resp.ok) {
-        baseHtml = await resp.text()
-      }
-    } catch {}
-  }
-
-  // If no product found, return the base HTML for client-side routing
-  if (!product) {
-    if (baseHtml) {
-      res.status(200).send(baseHtml)
-    } else {
-      res
-        .status(404)
-        .send(
-          "<!doctype html><html><body><h1>Product Not Found</h1></body></html>",
-        )
+    // Single 301 redirect if non-www/http, trailing slash, numeric ID, or old slug without ID
+    if (redirectIfNonCanonicalOrigin(req, res, canonicalPath)) {
+      return
     }
+    if (
+      rawPathname.endsWith("/") ||
+      requestedProductPath !== canonicalPath
+    ) {
+      res.setHeader("Location", canonicalUrl)
+      res.setHeader(
+        "Cache-Control",
+        "public, s-maxage=3600, stale-while-revalidate=86400",
+      )
+      res.status(301).end()
+      return
+    }
+  }
+
+  const baseHtml = await loadBaseHtml(req)
+
+  if (!product) {
+    const cleanPath = getCleanPathname(req)
+    const notFoundHtml = applySeoHead(baseHtml, {
+      title: "Product Not Found | Abaz Mart UK",
+      description:
+        "This product is no longer available in our boutique catalog at Abaz Mart.",
+      canonicalUrl: `${SITE_URL}${cleanPath}`,
+      robots: "noindex, follow",
+    })
+    res.setHeader("Content-Type", "text/html; charset=utf-8")
+    res.status(404).send(
+      injectRootHtml(
+        notFoundHtml,
+        `<main style="max-width:720px;margin:64px auto;padding:24px;text-align:center;font-family:sans-serif;"><h1>Product Not Found</h1><p>This product is no longer available in our boutique catalog.</p><a href="/shop">Return to Shop</a></main>`,
+      ),
+    )
     return
   }
+
+  res.setHeader("Access-Control-Allow-Origin", "*")
+  res.setHeader("Content-Type", "text/html; charset=utf-8")
+  res.setHeader(
+    "Cache-Control",
+    "public, s-maxage=60, stale-while-revalidate=300",
+  )
 
   const productName = product.name || "Luxury Skincare Product"
   const productBrand = product.brand || "Abaz Mart"
@@ -162,6 +153,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const productStock = Number(product.stock) || 0
   const isAvailable = productStock > 0
   const productCategory = product.category_name || "Skincare"
+  const productSku = product.sku || String(product.id)
   const productImg =
     product.image ||
     "https://images.unsplash.com/photo-1598440947619-2c35fc9aa908?auto=format&fit=crop&w=800&q=80"
@@ -172,16 +164,15 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const ingredients = product.ingredients || ""
 
   const pageTitle = `${productName} · £${productPrice.toFixed(2)} | Abaz Mart UK`
-  const productSlug = product.slug || slugify(productName)
-  const canonicalUrl = `https://www.abazmart.co.uk/product/${productSlug}`
+  const canonicalUrl = getAbsoluteProductUrl(product)
 
-  // 1. Build Schema.org Product JSON-LD
   const schemaLd = {
     "@context": "https://schema.org",
     "@type": "Product",
     name: productName,
     image: [productImg],
     description: productDesc,
+    sku: productSku,
     brand: {
       "@type": "Brand",
       name: productBrand,
@@ -200,17 +191,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       seller: {
         "@type": "Organization",
         name: "Abaz Mart Ltd",
-        url: "https://www.abazmart.co.uk",
+        url: SITE_URL,
       },
     },
   }
 
-  // 2. Pre-rendered HTML inside <div id="root">
+  const productExtraHead = `
+    <meta property="product:price:amount" content="${productPrice.toFixed(2)}" />
+    <meta property="product:price:currency" content="GBP" />
+    <meta property="product:availability" content="${isAvailable ? "in stock" : "out of stock"}" />
+    <meta property="product:brand" content="${escapeHtml(productBrand)}" />
+    <script type="application/ld+json">
+${JSON.stringify(schemaLd, null, 2)}
+    </script>
+  `
+
   const preRenderedContent = `
     <main class="product-server-render" style="max-width: 1200px; margin: 0 auto; padding: 40px 20px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; color: #2b2024;">
       <header style="margin-bottom: 24px; padding-bottom: 16px; border-bottom: 1px solid #efe4e7;">
         <a href="/" style="display: inline-block; text-decoration: none;" aria-label="Abaz Mart">
-          <img src="https://www.abazmart.co.uk/logo-horizontal.png" alt="Abaz Mart" style="height: 38px; width: auto; max-width: 180px; display: block;" />
+          <img src="${SITE_URL}/logo-horizontal.png" alt="Abaz Mart" style="height: 38px; width: auto; max-width: 180px; display: block;" />
         </a>
       </header>
       <nav aria-label="Breadcrumb" style="font-size: 13px; color: #7a686f; margin-bottom: 16px;">
@@ -291,73 +291,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     </main>
   `
 
-  // 3. Inject SEO metadata and pre-rendered content into baseHtml
-  let rendered =
-    baseHtml ||
-    `<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title></title></head><body><div id="root"></div></body></html>`
-
-  // Replace Title
-  rendered = rendered.replace(
-    /<title>.*?<\/title>/i,
-    `<title>${escapeHtml(pageTitle)}</title>`,
-  )
-
-  // Replace Canonical Link
-  if (rendered.includes('rel="canonical"')) {
-    rendered = rendered.replace(
-      /<link[^>]+rel=["']canonical["'][^>]*>/i,
-      `<link rel="canonical" href="${escapeHtml(canonicalUrl)}" />`,
-    )
-  }
-
-  // Remove generic meta descriptions & og tags to replace with product-specific ones
-  rendered = rendered.replace(/<meta\s+name=["']description["'][^>]*>/gi, "")
-  rendered = rendered.replace(/<meta\s+property=["']og:title["'][^>]*>/gi, "")
-  rendered = rendered.replace(
-    /<meta\s+property=["']og:description["'][^>]*>/gi,
-    "",
-  )
-  rendered = rendered.replace(/<meta\s+property=["']og:image["'][^>]*>/gi, "")
-  rendered = rendered.replace(/<meta\s+property=["']og:url["'][^>]*>/gi, "")
-  rendered = rendered.replace(/<meta\s+name=["']twitter:title["'][^>]*>/gi, "")
-  rendered = rendered.replace(
-    /<meta\s+name=["']twitter:description["'][^>]*>/gi,
-    "",
-  )
-  rendered = rendered.replace(/<meta\s+name=["']twitter:image["'][^>]*>/gi, "")
-
-  // Build product-specific meta tags
-  const productMetaTags = `
-    <meta name="description" content="${escapeHtml(productDesc)}" />
-    <meta property="og:type" content="product" />
-    <meta property="og:url" content="${escapeHtml(canonicalUrl)}" />
-    <meta property="og:site_name" content="Abaz Mart" />
-    <meta property="og:title" content="${escapeHtml(pageTitle)}" />
-    <meta property="og:description" content="${escapeHtml(productDesc)}" />
-    <meta property="og:image" content="${escapeHtml(productImg)}" />
-    <meta property="product:price:amount" content="${productPrice.toFixed(2)}" />
-    <meta property="product:price:currency" content="GBP" />
-    <meta property="product:availability" content="${
-      isAvailable ? "in stock" : "out of stock"
-    }" />
-    <meta property="product:brand" content="${escapeHtml(productBrand)}" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="${escapeHtml(pageTitle)}" />
-    <meta name="twitter:description" content="${escapeHtml(productDesc)}" />
-    <meta name="twitter:image" content="${escapeHtml(productImg)}" />
-    <script type="application/ld+json">
-${JSON.stringify(schemaLd, null, 2)}
-    </script>
-  `
-
-  // Inject meta tags before </head>
-  rendered = rendered.replace("</head>", `${productMetaTags}\n</head>`)
-
-  // Inject pre-rendered product content into <div id="root">
-  rendered = rendered.replace(
-    '<div id="root"></div>',
-    `<div id="root">${preRenderedContent}</div>`,
-  )
+  let rendered = applySeoHead(baseHtml, {
+    title: pageTitle,
+    description: productDesc,
+    canonicalUrl,
+    robots: "index, follow, max-image-preview:large",
+    ogType: "product",
+    ogImage: productImg,
+    extraHead: productExtraHead,
+  })
+  rendered = injectRootHtml(rendered, preRenderedContent)
 
   res.status(200).send(rendered)
 }

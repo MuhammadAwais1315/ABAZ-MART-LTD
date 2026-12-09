@@ -1,7 +1,14 @@
 import { Link } from "react-router"
 import { Scale, CheckCircle2, AlertCircle } from "lucide-react"
+import { useSeoMeta } from "../hooks/useSeoMeta"
 
 export default function TermsOfService() {
+  useSeoMeta({
+    title: "Terms & Conditions | Abaz Mart UK",
+    description:
+      "Terms and conditions governing purchases from Abaz Mart Ltd under the laws of England and Wales.",
+    canonicalPath: "/terms",
+  })
   return (
     <div className="shell py-12 md:py-16 max-w-4xl">
       <div className="mb-10 text-center">

@@ -3,6 +3,10 @@ Allow: /
 Disallow: /admin
 Disallow: /account
 Disallow: /checkout
+Disallow: /login
+Disallow: /register
+Disallow: /forgot-password
+Disallow: /cart
 Disallow: /api/
 
 Sitemap: https://www.abazmart.co.uk/sitemap.xml
